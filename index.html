@@ -239,17 +239,15 @@ input[type=text]::placeholder{color:var(--muted-2);font-weight:500;}
 #providers-extra:empty{display:none;}
 .chip .x{display:inline-flex;margin-left:2px;opacity:.7;}
 
-/* ---------- sous-categories de genres ---------- */
-#genres-subs{display:flex;flex-direction:column;gap:10px;margin-top:12px;}
-#genres-subs:empty{display:none;}
-.subpanel{
-  padding:12px 12px 14px;border-radius:var(--r);
-  background:rgba(19,27,51,.55);border:1px solid var(--line);
-  animation:fadein .2s ease;
+/* ---------- genres : les sous-genres s'ouvrent a la suite du genre coche ---------- */
+#genres-list .chip.on{background:var(--grad);border-color:transparent;color:#fff;box-shadow:none;}
+#genres-list .chip.subg{
+  padding:0 13px;font-size:13.5px;color:#C9D0FF;
+  background:rgba(123,92,255,.10);border-color:rgba(141,150,255,.45);
 }
-.subhead{font-size:13.5px;font-weight:700;margin-bottom:10px;}
-.subhead span{color:var(--muted);font-weight:500;}
-.chip.sm{min-height:40px;padding:0 13px;font-size:13px;}
+#genres-list .chip.subg.on{background:rgba(123,92,255,.42);border-color:#A99BFF;color:#fff;}
+#genres-list .chip.subg.pop{animation:sub-in .28s cubic-bezier(.2,.9,.3,1.2) backwards;}
+@keyframes sub-in{from{opacity:0;transform:translateX(-14px) scale(.85);}}
 
 /* ---------- plateformes cliquables dans les fiches ---------- */
 a.prov-link{text-decoration:none;color:var(--text);padding-right:10px;-webkit-tap-highlight-color:transparent;}
@@ -807,8 +805,7 @@ input[type=range]:disabled{opacity:.5;}
       <div class="field">
         <span class="label">Tes envies de genre</span>
         <div class="chips" id="genres-list"></div>
-        <div id="genres-subs"></div>
-        <p class="hint" style="margin-top:12px">Rien de coché = ouvert à tout. Coche un genre pour pouvoir le préciser.</p>
+        <p class="hint" style="margin-top:12px">Rien de coché = ouvert à tout. Coche un genre pour voir ses sous-genres.</p>
       </div>
 
       <div class="field">
@@ -2313,7 +2310,7 @@ function renderType(){
    des gens prets et le bouton bougent : les cases que la personne est en
    train de cocher ne doivent jamais etre redessinees sous ses doigts.
    (Seules les actions de la personne elle-meme redessinent un bout
-   d'ecran : les sous-categories quand elle coche un genre, etc.) */
+   d'ecran : les sous-genres quand elle coche un genre, etc.) */
 var YEAR_MIN = 1950;                          // tout a gauche = "et avant"
 var YEAR_MAX = new Date().getFullYear();      // tout a droite = aujourd'hui
 var myFilters = {
@@ -2446,47 +2443,51 @@ function buildGenreChips(){
   var gbox = $("genres-list");
   gbox.innerHTML = "";
   GENRES.filter(function(g){ return availableFor(g, ct); }).forEach(function(g){
-    var c = el("button", "chip" + (hasGenre(g.k) ? " on" : ""), g.e + " " + esc(g.label));
+    var c = el("button", "chip", g.e + " " + esc(g.label));
+    var subs = [];
+    var paint = function(){
+      c.classList.toggle("on", hasGenre(g.k));
+      c.setAttribute("aria-pressed", hasGenre(g.k));
+    };
     c.onclick = function(){
       if(hasGenre(g.k)){
         /* decocher un genre retire aussi ses precisions */
         myFilters.genres = myFilters.genres.filter(function(t){ return t.split(".")[0] !== g.k; });
-        c.classList.remove("on");
+        subs.forEach(function(n){ n.remove(); });
+        subs = [];
       }else{
         myFilters.genres.push(g.k);
-        c.classList.add("on");
+        subs = openSubs(g, c, ct, true);
       }
-      renderGenreSubs();
+      paint();
     };
     gbox.appendChild(c);
+    paint();
+    if(hasGenre(g.k)) subs = openSubs(g, c, ct, false);
   });
-  renderGenreSubs();
 }
 
-/* un panneau "tu peux preciser" par genre coche qui a des sous-categories */
-function renderGenreSubs(){
-  var ct = (PARTY.data && PARTY.data.contentType) || "both";
-  var box = $("genres-subs");
-  box.innerHTML = "";
-  GENRES.forEach(function(g){
-    if(!hasGenre(g.k)) return;
-    var subs = (g.subs || []).filter(function(s){ return availableFor(s, ct); });
-    if(!subs.length) return;
-    var panel = el("div", "subpanel");
-    panel.appendChild(el("div", "subhead", esc(g.label) + " <span>· tu peux préciser</span>"));
-    var row = el("div", "chips");
-    subs.forEach(function(s){
-      var tag = g.k + "." + s.k;
-      var c = el("button", "chip sm" + (hasGenre(tag) ? " on" : ""), esc(s.label));
-      c.onclick = function(){
-        if(hasGenre(tag)) myFilters.genres.splice(myFilters.genres.indexOf(tag), 1);
-        else myFilters.genres.push(tag);
-        c.classList.toggle("on", hasGenre(tag));
-      };
-      row.appendChild(c);
-    });
-    panel.appendChild(row);
-    box.appendChild(panel);
+/* pose les sous-genres juste apres leur genre, dans la meme rangee :
+   les genres suivants se decalent */
+function openSubs(g, chip, ct, animate){
+  var after = chip;
+  return (g.subs || []).filter(function(s){ return availableFor(s, ct); }).map(function(s, i){
+    var tag = g.k + "." + s.k;
+    var c = el("button", "chip subg" + (animate ? " pop" : ""), esc(s.label));
+    if(animate) c.style.animationDelay = (i * 35) + "ms";
+    var paint = function(){
+      c.classList.toggle("on", hasGenre(tag));
+      c.setAttribute("aria-pressed", hasGenre(tag));
+    };
+    c.onclick = function(){
+      if(hasGenre(tag)) myFilters.genres.splice(myFilters.genres.indexOf(tag), 1);
+      else myFilters.genres.push(tag);
+      paint();
+    };
+    paint();
+    after.after(c);
+    after = c;
+    return c;
   });
 }
 
